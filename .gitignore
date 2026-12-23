@@ -1,4 +1,39 @@
-dataset
-webwarriors/baseline/dataset
-webwarriors/baseline/results/dte_fdm
-webwarriors/baseline/results/mflm
+# Large model checkpoints & weights
+*.bin
+*.params
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+
+# Full datasets & large intermediate outputs
+dataset/
+webwarriors/baseline/dataset/
+webwarriors/baseline/results/dte_fdm/
+webwarriors/baseline/results/mflm/
+
+# Python caches & compiled files
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.ipynb_checkpoints/
+
+# LaTeX build artifacts
+*.aux
+*.blg
+*.fdb_latexmk
+*.fls
+*.out
+*.synctex.gz
+*.toc
+
+# Local backups / temp / OS clutter
+*.backup*
+*.FAILED
+*.log
+!webwarriors/phase3/results/*.log
+!webwarriors/phase3/results/dte_fdm_full/run.log
+!webwarriors/phase3/DFFD_Extractor/output/*.log
+.DS_Store
+Thumbs.db

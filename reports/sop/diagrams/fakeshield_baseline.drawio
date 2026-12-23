@@ -1,0 +1,186 @@
+<mxfile host="app.diagrams.net">
+  <diagram name="FakeShield-Baseline" id="baseline1">
+    <mxGraphModel dx="1873" dy="1055" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="title" value="FakeShield Pipeline (Baseline, Xu et al. 2025)" style="text;html=1;fontSize=22;fontStyle=1;fontFamily=Verdana;align=center;" vertex="1" parent="1">
+          <mxGeometry x="500" y="10" width="600" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- Legend -->
+        <mxCell id="legend_box" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#999999;" vertex="1" parent="1">
+          <mxGeometry x="1330" y="10" width="260" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_frozen" value="" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="1340" y="20" width="16" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_frozen_txt" value="Frozen / pretrained" style="text;html=1;fontSize=13;fontFamily=Verdana;align=left;" vertex="1" parent="1">
+          <mxGeometry x="1362" y="15" width="200" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_lora" value="" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="1340" y="50" width="16" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="legend_lora_txt" value="LoRA fine-tuned" style="text;html=1;fontSize=13;fontFamily=Verdana;align=left;" vertex="1" parent="1">
+          <mxGeometry x="1362" y="45" width="200" height="26" as="geometry" />
+        </mxCell>
+
+        <!-- Input image -->
+        <mxCell id="input_img" value="Input Suspect Image&#10;(I_ori)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=16;fontFamily=Verdana;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="220" width="150" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- DTG -->
+        <mxCell id="dtg" value="Domain Tag Generator&#10;(DTG)&#10;classifier, fully trained" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=15;fontFamily=Verdana;" vertex="1" parent="1">
+          <mxGeometry x="260" y="210" width="170" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="input_img" target="dtg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Tags -->
+        <mxCell id="tags_box" value="Domain Tag (T_tag):&#10;&quot;This is a suspected&#10;{Photoshop / DeepFake /&#10;AIGC}-tampered picture&quot;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=13;fontFamily=Verdana;" vertex="1" parent="1">
+          <mxGeometry x="500" y="120" width="200" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="dtg" target="tags_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Image Encoder + Projection -->
+        <mxCell id="img_enc" value="Image Encoder&#10;(frozen, ViT)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;fontFamily=Verdana;" vertex="1" parent="1">
+          <mxGeometry x="260" y="360" width="170" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="input_img" target="img_enc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="proj" value="Projection Layer&#10;(frozen)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;fontFamily=Verdana;" vertex="1" parent="1">
+          <mxGeometry x="260" y="440" width="170" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="img_enc" target="proj">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Image tokens -->
+        <mxCell id="timg" value="Image Tokens (T_img)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;fontFamily=Verdana;" vertex="1" parent="1">
+          <mxGeometry x="500" y="440" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="proj" target="timg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Instruction -->
+        <mxCell id="tins" value="Instruction (T_ins)&#10;e.g. &quot;Can you identify&#10;manipulated areas?&quot;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=13;fontFamily=Verdana;" vertex="1" parent="1">
+          <mxGeometry x="500" y="360" width="200" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- DTE-FDM big box -->
+        <mxCell id="dtefdm_box" value="DTE-FDM (Domain Tag-guided Explainable Forgery Detection Module)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;fontStyle=1;fontSize=18;fontFamily=Verdana;fillColor=#f5f5f5;fontColor=#333333;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="780" y="330" width="330" height="260" as="geometry" />
+        </mxCell>
+        <mxCell id="llava" value="LLaVA-based LLM&#10;LoRA rank=128, alpha=256&#10;backbone FROZEN" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;fontFamily=Verdana;" vertex="1" parent="1">
+          <mxGeometry x="820" y="400" width="250" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="timg" target="llava">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="tags_box" target="llava">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="tins" target="llava">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- O_det -->
+        <mxCell id="odet" value="O_det: verdict +&#10;tampered-location text +&#10;forensic explanation" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=13;fontFamily=Verdana;" vertex="1" parent="1">
+          <mxGeometry x="850" y="530" width="200" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="llava" target="odet">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- MFLM box -->
+        <mxCell id="mflm_box" value="MFLM (Multi-modal Forgery Localization Module)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;fontStyle=1;fontSize=18;fontFamily=Verdana;fillColor=#f5f5f5;fontColor=#333333;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="260" y="650" width="820" height="280" as="geometry" />
+        </mxCell>
+
+        <!-- TCM -->
+        <mxCell id="tcm" value="Tamper Comprehension&#10;Module (TCM)&#10;LLM, LoRA rank=8, alpha=16" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;fontFamily=Verdana;" vertex="1" parent="1">
+          <mxGeometry x="300" y="710" width="230" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="timg" target="tcm">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="odet" target="tcm">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- hSEG -->
+        <mxCell id="hseg" value="h_&lt;SEG&gt; embedding&#10;(last-layer token,&#10;MLP-projected)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=13;fontFamily=Verdana;" vertex="1" parent="1">
+          <mxGeometry x="300" y="830" width="230" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="e12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="tcm" target="hseg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- SAM -->
+        <mxCell id="sam_box" value="SAM (Segment Anything Model)" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;fontStyle=1;fontSize=15;fontFamily=Verdana;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="600" y="700" width="450" height="200" as="geometry" />
+        </mxCell>
+        <mxCell id="sam_enc" value="SAM Encoder&#10;(FROZEN)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;fontFamily=Verdana;" vertex="1" parent="1">
+          <mxGeometry x="630" y="740" width="170" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="e13" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;" edge="1" parent="1" source="input_img" target="sam_enc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="emid" value="E_mid" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=13;fontFamily=Verdana;" vertex="1" parent="1">
+          <mxGeometry x="840" y="750" width="80" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="e14" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="sam_enc" target="emid">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sam_dec" value="SAM Decoder&#10;(LoRA fine-tuned)&#10;prompt = (E_mid | h_&lt;SEG&gt;)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=13;fontFamily=Verdana;" vertex="1" parent="1">
+          <mxGeometry x="630" y="830" width="270" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="e15" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="hseg" target="sam_dec">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e16" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="emid" target="sam_dec">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Mloc -->
+        <mxCell id="mloc" value="M_loc: Tamper Mask" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=14;fontFamily=Verdana;" vertex="1" parent="1">
+          <mxGeometry x="1120" y="840" width="180" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="e17" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="sam_dec" target="mloc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Final outputs -->
+        <mxCell id="out_verdict" value="Real/Fake Verdict" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;fontFamily=Verdana;" vertex="1" parent="1">
+          <mxGeometry x="1120" y="530" width="180" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="e18" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="odet" target="out_verdict">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="out_expl" value="Explanation Text" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;fontFamily=Verdana;" vertex="1" parent="1">
+          <mxGeometry x="1120" y="600" width="180" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="e19" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="odet" target="out_expl">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Loss annotations -->
+        <mxCell id="loss_det" value="L_det = CE(O_det_hat, O_det) + λ·CE(T_tag_hat, T_tag)" style="text;html=1;fontSize=13;fontFamily=Verdana;align=left;fontColor=#990000;" vertex="1" parent="1">
+          <mxGeometry x="780" y="600" width="380" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="loss_loc" value="L_loc = CE(y_txt_hat, y_txt) + α·BCE(M_loc_hat, M_loc) + β·Dice(M_loc_hat, M_loc)" style="text;html=1;fontSize=13;fontFamily=Verdana;align=left;fontColor=#990000;" vertex="1" parent="1">
+          <mxGeometry x="300" y="920" width="560" height="30" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

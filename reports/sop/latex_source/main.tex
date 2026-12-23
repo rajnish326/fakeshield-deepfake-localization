@@ -1,0 +1,184 @@
+\documentclass[lettersize,journal]{IEEEtran}
+\usepackage{amsmath,amsfonts}
+\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{array}
+\usepackage[caption=false,font=normalsize,labelfont=sf,textfont=sf]{subfig}
+\usepackage{textcomp}
+\usepackage{stfloats}
+\usepackage{url}
+\usepackage{verbatim}
+\usepackage{graphicx}
+\usepackage{cite}
+\usepackage{xcolor}
+\hyphenation{op-tical net-works semi-conduc-tor IEEE-Xplore}
+
+\begin{document}
+
+\title{Face-Structure-Aware Localization Refinement for Deepfake Forgery Detection: Extending FakeShield's MFLM}
+
+\author{Rajnish-B24DS024, Shubham Kumar Jha-B24DS029, Sikharam Satya Sri Harsha Phani-B24DS031}
+
+\maketitle
+
+\section{Project Details}
+
+\textbf{Criterion followed:} Criterion 1 -- code is publicly available, and we extend the base work by addressing a limitation the authors themselves document and measure. Our base work is \emph{FakeShield: Explainable Image Forgery Detection and Localization via Multi-modal Large Language Models} \cite{xu2025fakeshield}, published at ICLR 2025, with a public Apache-2.0 codebase, released pretrained weights, and released training/evaluation data (\url{https://github.com/zhipeixu/FakeShield}).
+
+In plain terms: FakeShield is a system that looks at a photo and (a) says whether it has been faked, (b) explains why in plain English, and (c) draws a mask over the exact pixels it thinks were changed. It works well on Photoshop-style edits and AI-inpainted edits, and it detects deepfakes correctly almost every time -- but its mask-drawing for deepfakes specifically is poor. We are not building a new detector from scratch; we are fixing one specific, well-documented weak point in an existing, working system.
+
+\textbf{Team composition and individual contributions:}
+\begin{itemize}
+    \item \textbf{Rajnish (B24DS024) -- core technical contribution.} Design and implementation of the Facial-Part Extractor and its integration into MFLM's SAM decoder (the novel part of this project); LoRA fine-tuning of the modified localization module; ablation design to isolate the contribution of the face-structure prior from ordinary extra training.
+    \item \textbf{Shubham Kumar Jha (B24DS029) -- baseline reproduction and evaluation infrastructure.} Setting up the released FakeShield codebase end-to-end; reproducing the paper's reported DeepFake-domain numbers on our own hardware as the ``before'' baseline; building the evaluation harness (accuracy, F1, IoU, pixel-F1) used to score both the baseline and our modified model on identical splits.
+    \item \textbf{Sikharam Satya Sri Harsha Phani (B24DS031) -- data engineering and analysis.} Acquiring and organizing the DeepFake-domain dataset (DFFD: FFHQ + FaceApp) once access is approved; validating that the face-landmark/parsing model behaves reliably on both authentic and manipulated faces; stratifying the test set by edit type (localized vs.\ whole-face edits) for the required breakdown analysis; compiling final results and comparison tables.
+\end{itemize}
+All three members jointly contribute to the written report, the proposal, and result interpretation.
+
+\section{Problem Statement}
+
+FakeShield combines two components: a Domain Tag-guided Explainable Forgery Detection Module (DTE-FDM), a large multimodal language model that judges real/fake and writes an explanation, and a Multi-modal Forgery Localization Module (MFLM), which turns that explanation into a pixel mask using the Segment Anything Model (SAM) \cite{kirillov2023sam}, guided by ideas from LISA's reasoning-segmentation approach \cite{lai2024lisa}. The two are deliberately trained as separate, decoupled stages rather than jointly, because the original authors found joint training hurt both tasks.
+
+\textbf{The specific gap we are targeting.} On the DeepFake domain (evaluated on the DFFD benchmark \cite{dang2020dffd}), FakeShield's own reported numbers show a striking asymmetry:
+\begin{itemize}
+    \item Classification: accuracy 0.98, F1 0.99 -- essentially as good as it gets, and better than deepfake-specialist detectors such as CADDM, RECCE, and HiFi-DeepFake tested in the same paper.
+    \item Localization on that same DeepFake domain: IoU 0.14, pixel-level F1 0.22 -- by a wide margin the weakest of every domain the paper tests (Photoshop domains such as Columbia score 0.67 IoU, CASIA1+ scores 0.54 IoU).
+\end{itemize}
+In plain terms: the model is excellent at saying \emph{``this face is fake,''} but poor at showing \emph{exactly which pixels} were changed. For a forensic tool, that gap matters -- a fake-flag with an inaccurate highlighted region is far less useful and far less defensible as evidence than an accurate one.
+
+\textbf{Why we believe this is fixable, not fundamental.} The paper's own appendix ablation (Table 8 in \cite{xu2025fakeshield}) provides strong supporting evidence. The authors tested what happens if MFLM is given the \emph{perfect, ground-truth} description of the manipulation instead of the model's own (possibly imperfect) generated one. If the localization module were simply being let down by inaccurate text, feeding it the correct text should have helped. It did not: DeepFake IoU with the corrected description was 0.13, essentially unchanged from -- if anything marginally worse than -- the 0.14 achieved with the model's own generated text. A further ablation (Table 9 in \cite{xu2025fakeshield}), testing several different combinations of text inputs fed into MFLM, shows DeepFake IoU staying stuck in a narrow 0.11--0.14 band \emph{regardless of which text is fed in}. Put simply: no matter how good the sentence describing the fake is, the mask stays inaccurate. This tells us the bottleneck is not the language description -- it is SAM's ability to translate anatomical language (``the eyes and mouth look smoothed'') into precise pixel coordinates on this specific face. That is a spatial-grounding problem, not a language problem, and it is the problem we are addressing directly.
+
+\textbf{The authors' own stated limitation (Appendix A.1) is different from ours, and worth distinguishing clearly.} They note the framework underperforms on identity-switching (face-swap) and fully-synthesized faces because their DeepFake training data (FFHQ + FaceApp) only covers attribute-editing style deepfakes. That is a \emph{generalization to new manipulation types} problem. Our problem is different: \emph{localization accuracy on the manipulation type the paper already trains and tests on.} We are not claiming to fix both; we are scoping tightly to the second, better-evidenced, more tractable one.
+
+\textbf{Scope.} We restrict our work to the DeepFake domain of FakeShield and to the localization (MFLM) component only. The detection/explanation half (DTG + DTE-FDM) is used exactly as released, frozen, with no retraining -- it already performs at 0.98 accuracy and does not need our help.
+
+\section{Methodology}
+
+\subsection{Baseline architecture (unchanged, for reference)}
+
+\begin{figure}[!t]
+\centering
+\fbox{\begin{minipage}[c][6cm][c]{0.9\linewidth}
+\centering
+\textit{[Baseline FakeShield architecture diagram to be inserted here -- see \texttt{fakeshield\_baseline.drawio}]}
+\end{minipage}}
+\caption{Pipeline of the unmodified FakeShield framework: input image $\rightarrow$ Domain Tag Generator $\rightarrow$ DTE-FDM (detection + explanation) $\rightarrow$ MFLM (TCM + SAM) $\rightarrow$ verdict, explanation text, and tamper mask.}
+\label{fig:baseline}
+\end{figure}
+
+Given an image $\mathbf{I}_{ori}$, a Domain Tag Generator classifies it into one of three domains and produces a tag $\mathbf{T}_{tag}$ (e.g.\ ``This is a suspected DeepFake-tampered picture''). This tag, the image tokens $\mathbf{T}_{img}$, and an instruction $\mathbf{T}_{ins}$ are fed into a LoRA-fine-tuned LLaVA-based language model \cite{hu2022lora}, producing $\mathbf{O}_{det}$: the verdict, a description of where the tampering is, and the reasoning behind it. $\mathbf{O}_{det}$ and $\mathbf{T}_{img}$ are then passed into a Tamper Comprehension Module (TCM), whose output at a special \texttt{<SEG>} token is projected into an embedding $\mathbf{h}_{\texttt{<SEG>}}$. This embedding is used as a prompt for SAM's decoder, alongside SAM's own frozen-encoder image features $\mathbf{E}_{mid}$, to produce the final mask $\mathbf{M}_{loc}$:
+\begin{equation}
+\mathbf{E}_{mid} = \mathcal{S}_{enc}(\mathbf{I}_{ori}), \quad \mathbf{h}_{\texttt{<SEG>}} = \operatorname{Extract}\big(\mathcal{C}_t(\mathbf{T}_{img}, \mathbf{O}_{det})\big)
+\end{equation}
+\begin{equation}
+\mathbf{M}_{loc} = \mathcal{S}_{dec}\big(\mathbf{E}_{mid} \mid \mathbf{h}_{\texttt{<SEG>}}\big).
+\end{equation}
+Training uses two separate loss functions for the two decoupled halves:
+\begin{equation}
+\ell_{det} = \ell_{ce}(\hat{\mathbf{O}}_{det}, \mathbf{O}_{det}) + \lambda \cdot \ell_{ce}(\hat{\mathbf{T}}_{tag}, \mathbf{T}_{tag}),
+\end{equation}
+\begin{equation}
+\ell_{loc} = \ell_{ce}(\hat{y}_{txt}, y_{txt}) + \alpha \cdot \ell_{bce}(\hat{\mathbf{M}}_{loc}, \mathbf{M}_{loc}) + \beta \cdot \ell_{dice}(\hat{\mathbf{M}}_{loc}, \mathbf{M}_{loc}),
+\end{equation}
+where $\ell_{ce}$, $\ell_{bce}$, and $\ell_{dice}$ are cross-entropy, binary cross-entropy, and Dice loss respectively -- standard choices for, respectively, text-token prediction and pixel-mask overlap. In the released implementation, the language model is LoRA-fine-tuned with rank 128 / alpha 256 for the detection half, and rank 8 / alpha 16 for the localization half; SAM's encoder is kept fully frozen throughout.
+
+\subsection{Why deepfake masks specifically are hard for this architecture}
+
+SAM's decoder was pretrained to draw masks around \emph{objects with real boundaries} -- a car, a person, a bird. A splice or an inpainted patch genuinely has an edge in the image for SAM's prior to lock onto, which is why Photoshop-domain localization is strong (Columbia: 0.67 IoU). A deepfake attribute edit -- a smoothed cheek, an added smile -- changes texture continuously across a facial region with no hard edge anywhere. The \texttt{<SEG>} embedding has to encode \emph{where the mouth is on this particular face} purely through learned association from a few thousand FaceApp training examples, with no geometric help from SAM's own pretrained instincts. Combined with the ablation evidence above (better text does not fix this), the most defensible explanation is that MFLM is missing an explicit, image-specific spatial prior for facial anatomy -- exactly the piece we are adding.
+
+\subsection{Our extension}
+
+\begin{figure}[!t]
+\centering
+\fbox{\begin{minipage}[c][7cm][c]{0.9\linewidth}
+\centering
+\textit{[Modified MFLM architecture diagram to be inserted here -- see \texttt{our\_architecture.drawio}]}
+\end{minipage}}
+\caption{Our modification, applied only to the DeepFake domain. DTG and DTE-FDM are reused frozen from the baseline. Inside MFLM, a new Facial-Part Extractor supplies an explicit facial-region map alongside the existing $\mathbf{h}_{\texttt{<SEG>}}$ prompt; SAM's decoder runs a coarse pass followed by a refinement pass over the identified facial region.}
+\label{fig:ours}
+\end{figure}
+
+We keep DTG and DTE-FDM exactly as released and frozen -- no retraining, since detection already works well. All changes are confined to MFLM, and only for DeepFake-domain inputs.
+
+\textbf{1. Facial-Part Extractor (new component).} This has two parts:
+\begin{itemize}
+    \item A keyword/rule-based scan of $\mathbf{O}_{det}$'s generated text to identify which facial region(s) are mentioned (eyes, mouth, nose, jaw, hairline, etc.). This is a closed, small vocabulary -- the MMTD-Set generation prompts used to train FakeShield already steer GPT-4o toward exactly this kind of anatomical vocabulary for DeepFake samples \cite{xu2025fakeshield}, so a rule-based match is a reasonable starting point, to be validated against real generated outputs once we can run inference.
+    \item A frozen, off-the-shelf face-landmark/parsing model run on $\mathbf{I}_{ori}$, producing a pixel-level map of facial sub-regions for this specific face. This model is used zero-shot; it is not trained by us.
+\end{itemize}
+Together these convert a sentence like \emph{``the eyes and mouth appear smoothed''} into actual pixel coordinates on this image, rather than leaving that translation entirely to the \texttt{<SEG>} embedding.
+
+\textbf{2. Two-pass SAM decoding.} SAM's decoder first runs a coarse pass exactly as in the baseline, using $(\mathbf{E}_{mid} \mid \mathbf{h}_{\texttt{<SEG>}})$. The identified facial region is then cropped at higher resolution and passed through a second, refinement decoding pass, producing a tighter mask over that region, which is stitched back into full-image coordinates. This mirrors the coarse-to-fine refinement idea used in high-quality segmentation variants of SAM, applied here specifically to facial sub-regions instead of generic objects.
+
+\textbf{3. LoRA fine-tuning.} Only MFLM's decoder is fine-tuned, using LoRA at the same rank/alpha as the original (rank 8, alpha 16) so results are comparable, on DeepFake-domain image-mask pairs, using the same $\ell_{loc}$ loss family as Equation 4, applied to both the coarse and refined mask outputs. DTG, DTE-FDM, the SAM encoder, and the landmark model all remain frozen; the only new trainable parameters are the existing decoder LoRA weights plus a small fusion layer that combines the facial-region prior with the decoder's inputs.
+
+\textbf{4. Handling whole-face edits (required, not optional).} Not every FaceApp edit is localized -- an ``age'' edit changes texture across the entire face, not one region. If we hard-restrict the decoder to a single named region, we would improve mouth/eye-localized cases while actively hurting whole-face cases. We therefore treat the facial-region map as a \emph{soft} conditioning signal (a bias, not a hard crop-and-discard), and -- critically -- we evaluate results stratified by edit type rather than reporting one pooled number, so any trade-off between localized and whole-face edits is visible rather than hidden by averaging.
+
+\subsection{Required ablation}
+To claim the improvement is caused by the facial-structure prior specifically (and not just from extra training), we compare, on matched data and epoch count: (a) baseline MFLM, (b) baseline MFLM with additional LoRA fine-tuning but no facial prior, and (c) our full method. This isolates ``more training'' from ``better prior'' as separate explanations for any IoU/F1 gain.
+
+\section{Resource and Dataset Availability}
+
+\subsection{Datasets already acquired (Photoshop and AIGC domains)}
+\begin{itemize}
+    \item \textbf{CASIAv2} (authentic + tampered, with masks) -- Photoshop copy-move/splicing domain.
+    \item \textbf{Coverage} (image + mask) -- Photoshop domain.
+    \item \textbf{Realistic Tampering Dataset (Korus)} -- camera-model-organized pristine/tampered/ground-truth sets.
+    \item \textbf{SD\_inpaint dataset} (train/eval, authentic + tampered + masks) -- AIGC-editing domain, released by the FakeShield authors on HuggingFace.
+    \item \textbf{MMTD-Set-34k} -- the image-mask-text triplets FakeShield itself was trained on, released on HuggingFace.
+\end{itemize}
+These let us validate our inference and evaluation pipeline end-to-end before the DeepFake-domain data arrives, since they use the same codebase and file conventions.
+
+\subsection{DeepFake-domain dataset (target, access pending)}
+FakeShield's DeepFake domain uses \textbf{DFFD} \cite{dang2020dffd}, specifically the FFHQ (real) and FaceApp (attribute-edited fake) subsets. Per the paper's own appendix (Table 7 in \cite{xu2025fakeshield}), the exact composition we are targeting is:
+\begin{itemize}
+    \item \textbf{Training:} 10,000 real images from FFHQ, 7,308 fake images from FaceApp (attribute-edited).
+    \item \textbf{Evaluation:} 1,000 real images from FFHQ, 1,000 fake images from FaceApp.
+\end{itemize}
+DFFD is not a direct download -- it requires an access request submitted to the dataset maintainers (Michigan State University CVLab), with approval on their timeline. We have submitted this request and are awaiting approval. As a contingency for early pipeline testing only (not for final reported numbers), we will use a freely downloadable proxy face-manipulation set to validate that our code runs correctly end-to-end; all final benchmark numbers will be reported on DFFD once access is granted, to remain directly comparable to the paper's own numbers.
+
+\subsection{GPU / compute requirement -- stated explicitly}
+This is a concrete, load-bearing constraint for the project, so we state it plainly rather than leaving it vague.
+\begin{itemize}
+    \item \textbf{Minimum for training:} approximately 24GB of GPU memory (e.g., a single RTX 3090/4090-class card), because even though we only fine-tune MFLM's decoder via LoRA, a forward pass still has to run through the Tamper Comprehension Module -- itself a multi-billion-parameter language model -- plus SAM's encoder, both in memory simultaneously. This is not a small-model training job even though the number of \emph{trainable} parameters is small.
+    \item \textbf{Team hardware:} one RTX 3090 (24GB, sufficient for training with batch size 1--2, mixed precision, and gradient checkpointing) and one RTX 3050 (typically 4--8GB, \textbf{not sufficient for training} -- usable only for inference smoke-tests and debugging small code paths).
+    \item \textbf{Expected training time:} the original authors fine-tuned MFLM for 24 epochs on 4$\times$NVIDIA A100 40GB GPUs. Replicating this on a single consumer GPU will take substantially longer per epoch; we plan to first train on a reduced subset of the DeepFake data to validate the approach works at all, then scale up epoch count/data size as time allows.
+    \item \textbf{Cluster contingency:} we will request university GPU-cluster time from our instructor specifically for the final, full-scale training and evaluation runs, once the approach is validated at small scale on our own hardware. This keeps cluster-time requests targeted rather than open-ended.
+\end{itemize}
+
+\subsection{Software}
+FakeShield's public repository (Apache-2.0), released DTE-FDM/MFLM/DTG weights and SAM checkpoint (HuggingFace), PyTorch, the authors' provided LoRA fine-tuning scripts as a starting point, and a lightweight, frozen face-landmark/parsing library for the new Facial-Part Extractor. We encountered native-Windows build failures for \texttt{flash-attn} and \texttt{deepspeed} (both require compiling CUDA extensions matched to exact PyTorch/CUDA versions); per the authors' own README recommendation, we are moving to their pre-built Docker images or a WSL2 Linux environment rather than compiling from source natively.
+
+\subsection{If resources fall short}
+We will scope evaluation to a smaller DFFD subset, reduce LoRA fine-tuning epochs, and rely entirely on the frozen, already-trained DTG/DTE-FDM components (no retraining needed there under any scenario) -- keeping the trainable footprint limited to MFLM's decoder regardless of how much compute we ultimately have access to.
+
+\section{Limitations Found and Why This Work Is Non-Trivial}
+
+The base paper explicitly reports the detection/localization asymmetry described in Section II, and their own appendix ablations (Tables 8--9 in \cite{xu2025fakeshield}) rule out ``the text description is imprecise'' as the primary cause, which is what motivates our specific fix. Their own stated future-work direction (Appendix A.1) is Chain-of-Thought reasoning and broader training data for \emph{detection generalization} -- a different target from ours.
+
+We want to be explicit about why this is a genuine semester-scale contribution and not a one-line patch, since the idea (``add a face map'') sounds simple stated briefly:
+\begin{itemize}
+    \item \textbf{Text-to-region grounding is closed-set but not free.} $\mathbf{O}_{det}$'s text is free-form generated language; reliably extracting ``which facial part is mentioned'' from it needs validation against real model outputs, not just assumption.
+    \item \textbf{Edit-type heterogeneity is a real risk, not a footnote.} Whole-face edits (e.g.\ ``age'') versus localized edits (e.g.\ ``smile'') need different handling, and we commit to stratified evaluation specifically to surface this rather than hide it behind a pooled average.
+    \item \textbf{The landmark model may fail exactly where we need it most} -- on the blurred, manipulated regions the paper itself notes are characteristic of DeepFake tampering -- and we will explicitly validate landmark reliability on both authentic and manipulated faces before trusting it.
+    \item \textbf{Proving causality requires the three-way ablation in Section III-D}, not just a before/after IoU comparison, to rule out ``more training'' as the real explanation for any gain.
+\end{itemize}
+
+\textbf{What differentiates this work:} we do not retrain or modify the multimodal language model at all -- the expensive, resource-heavy component is left untouched because it already works. We surgically target only the localization decoder with a facial-structure prior whose necessity is supported directly by the base paper's own ablation data, keeping the contribution small in scope, computationally feasible on consumer GPUs within a semester, and directly measurable against the paper's own reported metrics.
+
+\section{Expected Outcomes}
+\begin{itemize}
+    \item Reproduced FakeShield DeepFake-domain baseline (accuracy/F1 for detection, IoU/pixel-F1 for localization) on our own DFFD test split, sanity-checked against the paper's reported 0.98/0.99 detection and 0.14/0.22 localization numbers.
+    \item A fine-tuned, face-prior-guided MFLM decoder (LoRA weights) with a reported $\Delta$IoU and $\Delta$pixel-F1 over the unmodified baseline, on matched data.
+    \item The three-way ablation (baseline / extra-training-only / full method) isolating the cause of any improvement.
+    \item Results broken down by edit type (localized vs.\ whole-face), showing where the method helps and where it does not.
+    \item Qualitative side-by-side mask comparisons (baseline vs.\ ours vs.\ ground truth) for representative examples across both edit-type categories.
+    \item Final deliverables: evaluation scripts/notebooks, fine-tuned LoRA adapter weights, architecture diagrams, and the written report documenting methodology, results, and honest limitations.
+\end{itemize}
+
+\appendix
+\textbf{Prompts, platforms, and tools used.} Architecture understanding, problem-statement framing, dataset-access guidance, GPU-requirement estimation, and drafting/structuring of this proposal were developed with the assistance of Claude (Anthropic), based on the full text of \cite{xu2025fakeshield} (including its appendix ablations) and the team's own project files; all technical claims were cross-checked against the original paper before inclusion, and the final proposal was reviewed by all team members. Architecture diagrams were built in draw.io (see \texttt{fakeshield\_baseline.drawio} and \texttt{our\_architecture.drawio}) and are to be inserted at the marked placeholders in Section III. No text or figures from the original paper are reproduced verbatim; all descriptions above are written in our own words, with direct numerical results cited to their source tables.
+
+\bibliographystyle{IEEEtran}
+\bibliography{ref}
+
+\end{document}

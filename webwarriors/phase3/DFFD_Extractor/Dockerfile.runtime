@@ -1,0 +1,17 @@
+FROM dffd-extractor:0.1
+
+ENV PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONPATH=/opt/dffd/extract_faces
+WORKDIR /opt/dffd/extract_faces
+
+RUN python3 -m pip install --no-cache-dir --retries 10 --timeout 180 \
+    "numpy==1.23.5" \
+    "mxnet==1.9.1"
+
+COPY scripts/extract_faces/ /opt/dffd/extract_faces/
+COPY build_work/rcnn/cython/bbox.cpython-310-x86_64-linux-gnu.so /opt/dffd/extract_faces/rcnn/cython/
+COPY build_work/rcnn/cython/anchors.cpython-310-x86_64-linux-gnu.so /opt/dffd/extract_faces/rcnn/cython/
+COPY build_work/rcnn/cython/cpu_nms.cpython-310-x86_64-linux-gnu.so /opt/dffd/extract_faces/rcnn/cython/
+
+CMD ["/bin/bash"]

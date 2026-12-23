@@ -1,0 +1,153 @@
+diff --git a/MFLM/cli_demo.py b/MFLM/cli_demo.py
+index b7e4c6b..ce4c567 100644
+--- a/MFLM/cli_demo.py
++++ b/MFLM/cli_demo.py
+@@ -12,6 +12,7 @@ from transformers import AutoTokenizer, CLIPImageProcessor
+ from model.GLaMM import GLaMMForCausalLM
+ from model.llava import conversation as conversation_lib
+ from model.llava.mm_utils import tokenizer_image_token
++from model.llava.model.language_model.llava_llama import LlavaConfig
+ from model.SAM.utils.transforms import ResizeLongestSide
+ from tools.generate_utils import center_crop, create_feathered_mask
+ from tools.utils import DEFAULT_IM_END_TOKEN, DEFAULT_IM_START_TOKEN, DEFAULT_IMAGE_TOKEN, IMAGE_TOKEN_INDEX
+@@ -28,7 +29,7 @@ def parse_args(args):
+     parser.add_argument("--precision", default='bf16', type=str)
+     parser.add_argument("--image_size", default=1024, type=int, help="Image size for grounding image encoder")
+     parser.add_argument("--model_max_length", default=1536, type=int)
+-    parser.add_argument("--vision-tower", default="openai/clip-vit-large-patch14-336", type=str)
++    parser.add_argument("--vision-tower", default="./clip-vit-large-patch14-336", type=str)
+     parser.add_argument("--local-rank", default=0, type=int, help="node rank")
+     parser.add_argument("--use_mm_start_end", action="store_true", default=True)
+     parser.add_argument("--conv_type", default="llava_v1", type=str, choices=["llava_v1", "llava_llama_2"])
+@@ -59,11 +60,45 @@ def initialize_model(args, tokenizer):
+     """ Initialize the GLaMM model. """
+     model_args = {k: getattr(args, k) for k in
+                   ["seg_token_idx", "bbox_token_idx", "eop_token_idx", "bop_token_idx"]}
+-
++    config = LlavaConfig.from_pretrained(args.version)
++    config.mm_vision_tower = args.vision_tower
++    config.vision_tower = args.vision_tower
+     model = GLaMMForCausalLM.from_pretrained(
+-        args.version, torch_dtype=torch.bfloat16, low_cpu_mem_usage=True, **model_args)
++        args.version,
++        config=config,
++        torch_dtype=torch.bfloat16,
++        low_cpu_mem_usage=True,
++        device_map="auto",
++        max_memory={0: "8GiB", "cpu": "12GiB"},
++        offload_folder="./playground/mflm_offload",
++        offload_state_dict=True,
++        **model_args
++    )
++    grounding_encoder = model.get_model().grounding_encoder
++
++    print("Loading trained MFLM grounding encoder...")
++
++    grounding_encoder.to_empty(device="cpu")
++    grounding_encoder.float()
++
++    grounding_state = torch.load(
++        "./playground/mflm_grounding_encoder.bin",
++        map_location="cpu",
++        weights_only=True,
++    )
++
++    missing, unexpected = grounding_encoder.load_state_dict(
++        grounding_state,
++        strict=False,
++    )
++
++    print("Grounding weights loaded.")
++    print("Missing:", len(missing))
++    print("Unexpected:", len(unexpected))
+     print('\033[92m' + "---- Initialized model from: {} ----".format(args.version) + '\033[0m')
++    # from model.SAM import build_sam_vit_h
+ 
++    # model.get_model().grounding_encoder = build_sam_vit_h("./weight/sam_vit_h_4b8939.pth")
+     # Configure model tokens
+     model.config.eos_token_id = tokenizer.eos_token_id
+     model.config.bos_token_id = tokenizer.bos_token_id
+@@ -81,8 +116,12 @@ def prepare_model_for_inference(model, args):
+     )
+     model.get_model().initialize_vision_modules(model.get_model().config)
+     vision_tower = model.get_model().get_vision_tower()
+-    vision_tower.to(dtype=torch.bfloat16, device=args.local_rank)
+-    model = model.bfloat16().cuda()
++    # vision_tower.to(dtype=torch.bfloat16, device=args.local_rank)
++    # model = model.bfloat16().cuda()
++    print("Model device map:")
++    if hasattr(model, "hf_device_map"):
++        for k, v in model.hf_device_map.items():
++            print(f"  {v}: {k}")
+     return model
+ 
+ 
+@@ -246,7 +285,7 @@ if __name__ == "__main__":
+         print("The image has not been tampered with.")
+         print("No mask generated.")
+         sys.exit(0)
+-    
++
+     print("======== MFLM Model Loading ========")
+ 
+     tokenizer = setup_tokenizer_and_special_tokens(args)
+diff --git a/MFLM/model/GLaMM.py b/MFLM/model/GLaMM.py
+index f83d31d..dec252c 100755
+--- a/MFLM/model/GLaMM.py
++++ b/MFLM/model/GLaMM.py
+@@ -121,6 +121,7 @@ class GLaMMForCausalLM(LlavaLlamaForCausalLM):
+ 
+     def get_grounding_encoder_embs(self, pixel_values: torch.FloatTensor):
+         with torch.no_grad():
++            pixel_values = pixel_values.float().cpu()
+             return torch.cat([self._encode_single_image(img) for img in pixel_values], dim=0)
+ 
+     def _encode_single_image(self, image):
+@@ -134,7 +135,7 @@ class GLaMMForCausalLM(LlavaLlamaForCausalLM):
+                       bboxes: torch.FloatTensor, input_ids: torch.LongTensor, labels: torch.LongTensor,
+                       attention_masks: torch.LongTensor, offset: torch.LongTensor, masks_list: List[torch.FloatTensor],
+                       label_list: List[torch.Tensor], resize_list: List[tuple], inference: bool = False, **kwargs, ):
+-        
++
+         image_paths = kwargs.get('image_paths', None)
+ 
+         # Handle inference or training paths
+@@ -230,14 +231,33 @@ class GLaMMForCausalLM(LlavaLlamaForCausalLM):
+     def _generate_and_postprocess_masks(self, pred_embeddings, image_embeddings, resize_list, label_list, infer=False):
+         pred_masks = []
+         for i, pred_embedding in enumerate(pred_embeddings):
+-            sparse_embeddings, dense_embeddings = self.model.grounding_encoder.prompt_encoder(
+-                points=None, boxes=None, masks=None, text_embeds=pred_embedding.unsqueeze(1)
++            prompt_encoder = self.model.grounding_encoder.prompt_encoder
++            from accelerate.hooks import remove_hook_from_module
++            if hasattr(prompt_encoder, "_hf_hook"):
++                remove_hook_from_module(prompt_encoder, recurse=True)
++            prompt_encoder = prompt_encoder.cpu()
++
++            text_embeds = pred_embedding.unsqueeze(1).float().cpu()
++
++            sparse_embeddings, dense_embeddings = prompt_encoder(
++                points=None,
++                boxes=None,
++                masks=None,
++                text_embeds=text_embeds
+             )
+             sparse_embeddings = sparse_embeddings.to(pred_embedding.dtype)
++            from accelerate.hooks import remove_hook_from_module
++
++            mask_decoder = self.model.grounding_encoder.mask_decoder
++
++            if hasattr(mask_decoder, "_hf_hook"):
++                remove_hook_from_module(mask_decoder, recurse=True)
++
++            mask_decoder = mask_decoder.cpu()
+             low_res_masks, _ = self.model.grounding_encoder.mask_decoder(
+-                image_embeddings=image_embeddings[i].unsqueeze(0),
+-                image_pe=self.model.grounding_encoder.prompt_encoder.get_dense_pe(),
+-                sparse_prompt_embeddings=sparse_embeddings, dense_prompt_embeddings=dense_embeddings,
++                image_embeddings=image_embeddings[i].unsqueeze(0).cpu(),
++                image_pe=self.model.grounding_encoder.prompt_encoder.get_dense_pe().cpu(),
++                sparse_prompt_embeddings=sparse_embeddings.cpu(), dense_prompt_embeddings=dense_embeddings.cpu(),
+                 multimask_output=False, )
+             orig_size = label_list[i].shape if not infer else label_list[i]
+             # During inference, we have original size list in place of label list

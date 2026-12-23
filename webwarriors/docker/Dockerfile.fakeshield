@@ -1,0 +1,9 @@
+FROM zhipeixu/mflm:v1.0
+
+ENV PYTHONPATH=/workspace/FakeShield/DTE-FDM
+
+RUN rm -rf /tmp/mmcv && \
+    git clone --depth 1 --branch v1.5.0 https://github.com/open-mmlab/mmcv.git /tmp/mmcv && \
+    cd /tmp/mmcv && \
+    MMCV_WITH_OPS=1 MAX_JOBS=1 pip install . && \
+    rm -rf /tmp/mmcv

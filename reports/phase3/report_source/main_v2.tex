@@ -1,0 +1,323 @@
+\documentclass[lettersize,journal]{IEEEtran}
+\usepackage{amsmath,amsfonts}
+\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{array}
+\usepackage[caption=false,font=normalsize,labelfont=sf,textfont=sf]{subfig}
+\usepackage{textcomp}
+\usepackage{stfloats}
+\usepackage{url}
+\usepackage{verbatim}
+\usepackage{graphicx}
+\usepackage{cite}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric,arrows.meta,positioning,fit,backgrounds,calc,matrix}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{hyperref}
+\hypersetup{hidelinks}
+\hyphenation{op-tical net-works semi-conduc-tor IEEE-Xplore}
+
+\tikzstyle{blk}=[rectangle,draw,rounded corners,align=center,font=\footnotesize,minimum height=0.85cm,inner sep=4pt]
+\tikzstyle{frozenblk}=[blk,fill=blue!8,draw=blue!50]
+\tikzstyle{databblk}=[blk,fill=green!8,draw=green!50!black]
+\tikzstyle{newblk}=[blk,fill=orange!12,draw=orange!70!black,thick]
+\tikzstyle{arr}=[-{Stealth[length=2mm]},thick]
+
+\begin{document}
+
+\title{Face-Structure-Aware Localization Refinement for Deepfake Forgery Detection: An Inference-Time Extension to FakeShield}
+
+\author{Rajnish (B24DS024), Shubham Kumar Jha (B24DS029), and Sikharam Satya Sri Harsha Phani (B24DS031)%
+\thanks{Team: Web Warriors.}}
+
+\maketitle
+
+\begin{abstract}
+FakeShield combines multimodal forgery detection and natural-language explanation with pixel-level localization. Although its DeepFake detection performance is strong, localization remains challenging. This project reproduces the released FakeShield inference pipeline on FaceApp data and investigates whether facial geometry and region descriptions can provide useful spatial guidance to its Multi-modal Forgery Localization Module (MFLM). Using DTE-FDM explanations and per-image RetinaFace metadata, we construct soft facial-region prior maps from face bounding boxes and five-point landmarks. These maps are applied as an inference-time additive bias to MFLM mask logits; the original detection and localization model weights are not retrained in this experiment. The Phase 3 pilot on 20 images showed a small positive trend as the prior strength increased. However, evaluation on 6,248 paired predictions from the full FaceAPP\_Train split showed a slight decrease in macro IoU and pixel F1 compared with the baseline. The report documents the implemented pipeline, results, qualitative evidence, and limitations, including the need for further validation of the dataset mask encoding and prior construction.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Deepfake localization, image forensics, FakeShield, multimodal learning, facial landmarks, spatial prior, segmentation.
+\end{IEEEkeywords}
+
+\section{Introduction}
+The spread of manipulated facial images makes reliable image-forgery detection and localization important. A useful forensic system should not only classify an image as manipulated, but should also indicate the pixels or regions that support that decision.
+
+FakeShield, introduced by Xu \emph{et al.} \cite{xu2025fakeshield}, addresses this task through a multimodal pipeline. Its Domain Tag Generator (DTG) and Domain Tag-guided Explainable Forgery Detection Module (DTE-FDM) produce a verdict and textual explanation. Its Multi-modal Forgery Localization Module (MFLM) uses the explanation and image features to predict a tampering mask, with the Segment Anything Model (SAM) as a segmentation component \cite{kirillov2023sam}. The system is designed as decoupled detection and localization stages.
+
+The original paper reports strong DeepFake classification performance but substantially weaker localization: approximately 0.98 accuracy and 0.99 F1 for detection, compared with 0.14 IoU and 0.22 pixel-level F1 for localization on the DeepFake domain \cite{xu2025fakeshield}. This project focuses on that localization gap for FaceApp-style facial attribute edits in the DFFD dataset \cite{dang2020dffd}.
+
+The project was completed in three submission stages:
+\begin{enumerate}
+    \item \textbf{Phase 1 -- proposal/SOP:} define the localization problem and propose facial-structure-aware refinement, including region priors and possible decoder adaptation.
+    \item \textbf{Phase 2 -- baseline reproduction:} set up the released FakeShield code and evaluate the original MFLM pipeline on FaceApp data.
+    \item \textbf{Phase 3 -- implemented prior experiment:} generate DTE-FDM explanations and geometry-based soft priors for the FaceAPP\_Train split, apply the priors at inference time, and compare the resulting masks with baseline masks.
+\end{enumerate}
+
+The final implementation is narrower than the initial SOP. In particular, Phase 3 evaluates an inference-time logit adjustment. It does not implement the proposed second SAM decoding pass or LoRA fine-tuning. These planned components are therefore treated as future work, not as completed contributions.
+
+\section{Related Work}
+\subsection{FakeShield}
+FakeShield jointly addresses forgery verdicts, explanations, and localization through DTG, DTE-FDM, and MFLM \cite{xu2025fakeshield}. DTE-FDM generates text describing suspected manipulations, while MFLM uses multimodal features and a segmentation decoder to predict a mask. The present project reuses these released components and focuses on spatial guidance for the localization output.
+
+\subsection{Segment Anything and reasoning-based segmentation}
+SAM provides general-purpose image segmentation through an image encoder and prompt-conditioned mask decoder \cite{kirillov2023sam}. LISA explores the connection between large language model reasoning and segmentation \cite{lai2024lisa}. FakeShield builds on this general direction by using a multimodal language model to produce information that conditions mask prediction. Our experiment adds a lightweight geometry-derived spatial bias after the original MFLM has produced its mask logits.
+
+\subsection{Low-Rank Adaptation}
+LoRA provides a parameter-efficient approach to adapting large neural networks \cite{hu2022lora}. LoRA fine-tuning was included in the original SOP as a possible experiment. Due to the project submission timeline, no new LoRA training was completed for the reported Phase 3 results.
+
+\section{Proposed Methodology}
+\subsection{Baseline FakeShield pipeline}
+For an input image $\mathbf{I}$, DTG provides a domain tag and DTE-FDM generates a verdict and explanation $\mathbf{O}_{det}$. MFLM consumes the image and textual information, produces a segmentation representation, and predicts mask logits:
+\begin{equation}
+\mathbf{z} = f_{\mathrm{MFLM}}(\mathbf{I},\mathbf{O}_{det}),
+\end{equation}
+where $\mathbf{z}$ denotes the spatial mask logits before thresholding. The baseline binary mask is:
+\begin{equation}
+\mathbf{M}_{base}(x,y)=\mathbb{1}[\mathbf{z}(x,y)>0].
+\end{equation}
+The original released weights and inference path were retained for the baseline comparison.
+
+\subsection{Facial-region prior construction}
+The implemented prior builder uses two sources:
+\begin{itemize}
+    \item DTE-FDM output text, stored for each image, from which facial-region terms are extracted using a fixed keyword vocabulary (e.g., eyes, nose, mouth, cheeks, jaw, forehead, and whole face).
+    \item Per-image face metadata from the DFFD extraction output, including image dimensions, a selected face bounding box, and five facial landmarks.
+\end{itemize}
+
+The five landmarks are interpreted as the left eye, right eye, nose, left mouth corner, and right mouth corner. A broad face Gaussian is constructed from the selected face box. Region-specific Gaussian responses are centered on the relevant landmarks or landmark combinations. The resulting prior is a soft spatial map $P(x,y)\in[0,1]$, rather than a hard crop. If no region keyword is found, a broad face prior is used as a fallback.
+
+For a region set $\mathcal{R}$ extracted from the explanation, the region heatmap can be represented as:
+\begin{equation}
+H(x,y)=\max_{r\in\mathcal{R}} G_r(x,y),
+\end{equation}
+where each $G_r$ is a Gaussian map parameterized by a facial landmark-derived center and horizontal/vertical spread. The generated prior combines the broad face response and the detected region response, then clips values to $[0,1]$.
+
+\subsection{Inference-time logit adjustment}
+The prior is applied after the original MFLM produces its logits. The implemented refinement is:
+\begin{equation}
+\mathbf{z}'(x,y)=\mathbf{z}(x,y)+\alpha\left(2P(x,y)-1\right),
+\label{eq:priorbias}
+\end{equation}
+where $\alpha$ controls the prior strength. The final refined mask is:
+\begin{equation}
+\mathbf{M}_{ref}(x,y)=\mathbb{1}[\mathbf{z}'(x,y)>0].
+\end{equation}
+The original logits are also thresholded and saved separately to create a paired baseline/refined comparison. No MFLM or SAM weights are updated in this experiment. The prior modifies the decision threshold spatially through an additive bias; it does not create a new SAM decoder pass.
+
+\subsection{Implemented architecture}
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[node distance=7mm and 9mm]
+\node[frozenblk,minimum width=2.6cm] (img) {Face image};
+\node[frozenblk,minimum width=3.1cm,right=of img,yshift=11mm] (dte) {DTG + DTE-FDM\\(released, frozen)};
+\node[databblk,minimum width=2.7cm,right=of dte] (text) {Verdict + region text};
+\node[frozenblk,minimum width=3.1cm,below=of dte] (meta) {Face metadata\\bbox + five landmarks};
+\node[newblk,minimum width=3.1cm,right=of meta] (prior) {Soft facial-prior builder\\keyword + Gaussian maps};
+\node[databblk,minimum width=2.4cm,right=of prior] (pmap) {Prior map $P$};
+\node[frozenblk,minimum width=3.1cm,below=of img,yshift=-7mm] (mflm) {Original MFLM inference\\(weights unchanged)};
+\node[databblk,minimum width=2.5cm,right=of mflm] (logits) {Raw logits $z$};
+\node[newblk,minimum width=3.0cm,right=of logits] (bias) {Logit adjustment\\$z'=z+\alpha(2P-1)$};
+\node[databblk,minimum width=2.5cm,right=of bias] (mask) {Thresholded\\refined mask};
+\draw[arr] (img) -- (dte);
+\draw[arr] (dte) -- (text);
+\draw[arr] (dte) -- (meta);
+\draw[arr] (meta) -- (prior);
+\draw[arr] (text.south) |- (prior.north);
+\draw[arr] (prior) -- (pmap);
+\draw[arr] (img) -- (mflm);
+\draw[arr] (mflm) -- (logits);
+\draw[arr] (logits) -- (bias);
+\draw[arr] (pmap.south) |- (bias.north);
+\draw[arr] (bias) -- (mask);
+\end{tikzpicture}
+\caption{Implemented Phase 3 inference-time pipeline. The DTE-FDM text and facial metadata generate a soft prior, which biases the original MFLM logits. The diagram does not imply additional SAM decoding or Phase 3 LoRA training.}
+\label{fig:implemented}
+\end{figure*}
+
+\section{Experimental Setup}
+\subsection{Dataset and metadata}
+The experiment uses the FaceApp subset of DFFD. The local FaceAPP\_Train split contains 6,309 images and 6,309 corresponding masks. A metadata JSONL file contains 6,309 valid records with image dimensions, selected face boxes, and five-point landmarks. The metadata was generated/organized separately from the FakeShield inference outputs and matched to images by basename.
+
+DTE-FDM inference was run over all 6,309 images using the existing Phase 2 inference implementation and the Docker runtime. All 6,309 generated JSON records passed validation. The prior-generation stage matched all 6,309 DTE-FDM records to metadata and generated 6,309 prior maps: 5,374 records used detected region keywords and 935 used the broad-face fallback.
+
+\subsection{Runtime and implementation}
+The inference and prior-generation stages were executed in the project's Docker environment to keep dependencies consistent with FakeShield. The MFLM model was loaded once per batch. Baseline masks and prior-refined masks were saved to separate directories. The full MFLM batch contained 6,309 DTE-FDM records; 61 were skipped because the DTE-FDM output classified them as not tampered with. The remaining 6,248 images had paired baseline and refined masks and were used for the full paired evaluation.
+
+\subsection{Evaluation metrics}
+For a binary ground-truth mask $G$ and prediction $M$, intersection over union and pixel-level F1 are:
+\begin{equation}
+\mathrm{IoU}=\frac{TP}{TP+FP+FN},\qquad
+\mathrm{F1}_{pixel}=\frac{2TP}{2TP+FP+FN}.
+\end{equation}
+The reported macro averages are computed by calculating each metric per image and taking the arithmetic mean across successfully evaluated images. In the current evaluation script, ground-truth masks are converted to grayscale and thresholded at a value greater than 25; predicted masks are thresholded at 127. This operational mask interpretation is important because the stored FaceApp masks are RGB images with non-binary channel values. The impact of alternative ground-truth mask decoding remains a limitation discussed in Section~\ref{sec:limitations}.
+
+\section{Results and Analysis}
+\subsection{Phase 2: baseline reproduction}
+Phase 2 evaluated the original FakeShield MFLM pipeline on FaceApp data. The submitted Phase 2 presentation reported the following results.
+
+\begin{table}[!t]
+\centering
+\caption{Phase 2 baseline reproduction results.}
+\label{tab:phase2}
+\small
+\begin{tabular}{lccc}
+\toprule
+\textbf{Metric} & \textbf{Paper} & \textbf{20 images} & \textbf{500 images}\\
+\midrule
+Test images & $\sim$1,000 & 20 & 500\\
+Mean IoU & 0.14 & 0.1477 & 0.1555\\
+Mean pixel F1 & 0.22 & 0.2238 & 0.2428\\
+Evaluated & -- & 20/20 & 496/500\\
+Missing predictions & -- & 0 & 4\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The 500-image Phase 2 metrics were calculated over 496 successfully evaluated images, with four missing predictions. These results are broadly comparable to the paper's reported localization figures, but should not be interpreted as a strict apples-to-apples improvement because the exact evaluation and mask-decoding protocol may differ.
+
+\subsection{Phase 3: 20-image prior-strength pilot}
+A pilot experiment evaluated four prior strengths on the same 20 images. The alpha sweep is shown in Table~\ref{tab:alpha}.
+
+\begin{table}[!t]
+\centering
+\caption{Phase 3 alpha sensitivity on the 20-image pilot.}
+\label{tab:alpha}
+\small
+\begin{tabular}{cccc}
+\toprule
+$\boldsymbol{\alpha}$ & \textbf{N} & \textbf{Mean IoU} & \textbf{Mean pixel F1}\\
+\midrule
+0.00 & 20 & 0.129291 & 0.213615\\
+0.25 & 20 & 0.130265 & 0.215256\\
+0.50 & 20 & 0.131169 & 0.216733\\
+0.75 & 20 & 0.132276 & 0.218546\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+On this pilot subset, both metrics increased monotonically with alpha. At $\alpha=0.75$, the mean IoU increased by approximately 0.002984 and mean pixel F1 by approximately 0.004930 relative to $\alpha=0$. This was a small pilot result and did not establish that the prior would generalize to the full training split.
+
+\subsection{Phase 3: full paired evaluation}
+The full-scale comparison included 6,248 images for which both baseline and refined masks were available and a corresponding ground-truth mask was found. There were no missing ground-truth masks and no failed evaluations in this paired set.
+
+\begin{table}[!t]
+\centering
+\caption{Full Phase 3 paired evaluation on 6,248 images.}
+\label{tab:full}
+\small
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Metric} & \textbf{Baseline} & \textbf{Refined} & \textbf{Delta}\\
+\midrule
+Mean IoU & 0.140032 & 0.139441 & $-0.000591$\\
+Mean pixel F1 & 0.219012 & 0.218175 & $-0.000837$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Per-image analysis found that IoU improved on 3,637 images, declined on 2,380, and was unchanged on 231. The same counts were observed for pixel F1 in the generated analysis output.
+
+\begin{table}[!t]
+\centering
+\caption{Per-image outcome counts in the full paired evaluation.}
+\label{tab:counts}
+\small
+\begin{tabular}{lrr}
+\toprule
+\textbf{Outcome} & \textbf{Images} & \textbf{Percentage}\\
+\midrule
+Improved & 3,637 & 58.2\%\\
+Declined & 2,380 & 38.1\%\\
+Unchanged & 231 & 3.7\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Although more images improved than declined, the mean metric changes were slightly negative. This can occur when the magnitude of declines on some images outweighs smaller gains on a larger number of images. Therefore, the aggregate result, rather than the improvement count alone, is the primary comparison.
+
+\subsection{Qualitative comparison}
+Figure~\ref{fig:qualitative} shows one representative pilot example, comparing the prior-refined mask, baseline mask, ground-truth mask, and input image. It illustrates that the prior can change the spatial support of the predicted mask, but visual differences in a single example do not establish an overall performance gain. The full-scale metrics in Table~\ref{tab:full} provide the aggregate assessment.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.88\textwidth]{F_FAP0_00000-1.png}
+\caption{Qualitative Phase 3 example: prior-refined mask at $\alpha=0.75$, baseline mask, ground-truth mask, and input image for F\_FAP0\_00000-1.}
+\label{fig:qualitative}
+\end{figure*}
+
+\section{Ablation Study}
+The completed Phase 3 sensitivity experiment varies only the prior strength $\alpha$ on the 20-image pilot. It is therefore an \emph{alpha sensitivity study}, not the full three-way ablation originally proposed in the SOP.
+
+The three-way ablation in the SOP was: (a) baseline MFLM, (b) MFLM with additional LoRA training but no facial prior, and (c) the complete prior-based method. This comparison was not completed because no new LoRA fine-tuning was performed. The full dataset evaluation instead compares the baseline logits against logits adjusted by the prior using the same original MFLM inference output.
+
+The pilot results suggest that the additive prior bias can influence predictions in a beneficial direction for some examples. The full evaluation, however, shows that the pilot trend did not translate into a positive macro-average change over 6,248 paired images.
+
+\section{Discussion}
+The project established a reproducible pipeline for running DTE-FDM over the complete FaceAPP\_Train image set, matching all outputs to facial metadata, generating soft prior maps, and evaluating paired baseline/refined masks. The main experimental finding is mixed: the 20-image pilot showed small positive changes across the tested alpha values, whereas the full paired evaluation showed a slight decrease in both macro IoU and pixel F1.
+
+The difference between pilot and full-scale results highlights the risk of selecting a prior strength from a small sample. It also suggests that a generic keyword-to-region mapping and Gaussian landmark prior may not represent the actual manipulated pixels consistently across different FaceApp edits. Some explanations mention broad facial areas, while others describe localized regions; the same prior strength may not suit both cases.
+
+The full-scale outcome should be reported as a negative but informative result. It shows that adding a geometrically plausible prior is not sufficient by itself to improve localization reliably. The implemented pipeline and evaluation scripts provide a basis for further controlled experiments.
+
+\section{Limitations}
+\label{sec:limitations}
+The following limitations affect interpretation and should be considered in future work:
+\begin{itemize}
+    \item \textbf{Ground-truth mask encoding:} the stored FaceApp masks are RGB images with many non-binary values. The current metric script converts them to grayscale and uses a threshold greater than 25. Different decoding rules can produce different foreground regions. The reported metrics are therefore tied to this explicit operational threshold and should not be compared with published values without matching their mask protocol.
+    \item \textbf{Prior extraction is rule-based:} facial regions are extracted using keyword patterns. Negation, uncertainty, references to untouched regions, and complex descriptions may be misinterpreted.
+    \item \textbf{Landmark and box quality:} the prior depends on the selected face box and five landmarks. Errors in face geometry can shift or broaden the prior.
+    \item \textbf{Pilot size:} the alpha sensitivity experiment used only 20 images. It is not sufficient to select a globally optimal alpha.
+    \item \textbf{No Phase 3 training:} LoRA fine-tuning and a second SAM refinement pass from the initial SOP were not implemented. The reported method is an inference-time logit adjustment only.
+    \item \textbf{Evaluation scope:} the full paired evaluation covers 6,248 images with both predictions. Sixty-one of the 6,309 DTE-FDM records were skipped by the MFLM batch because the DTE-FDM text classified them as not tampered with.
+\end{itemize}
+
+\section{Conclusion and Future Work}
+This project reproduced the FakeShield baseline on FaceApp data and implemented an inference-time facial-prior extension to MFLM. The pipeline processed 6,309 DTE-FDM records, generated 6,309 soft prior maps, and produced 6,248 paired baseline/refined predictions for full evaluation. A 20-image pilot showed small positive metric changes as prior strength increased. However, the full paired evaluation showed slight decreases in mean IoU and pixel F1. Thus, the current prior construction has not demonstrated a general improvement over baseline MFLM.
+
+Future work should first validate the FaceApp mask encoding against the dataset's intended annotation semantics and reproduce the paper's exact evaluation protocol. It should then improve region extraction by accounting for negation and uncertainty, evaluate prior strengths on a held-out validation split, and stratify performance by manipulation type. The SOP's planned LoRA experiment and coarse-to-fine SAM refinement can be explored as separate, controlled extensions after the evaluation protocol is stabilized.
+
+\section*{Acknowledgment}
+The authors thank the FakeShield authors for releasing the code, model weights, and supporting resources used to reproduce the baseline and build the experimental pipeline.
+
+\appendices
+\section{Representative Prompts and AI-Assisted Workflow}
+\subsection{DTE-FDM inference instruction}
+The following instruction was used by the existing Phase 2 DTE-FDM inference script for image analysis. The script prepends a domain-specific suspicion sentence based on the DTG output label.
+
+\begin{quote}\small
+Was this photo taken directly from the camera without any processing? Has it been tampered with by any artificial photo modification techniques such as ps? Please zoom in on any details in the image, paying special attention to the edges of the objects, capturing some unnatural edges and perspective relationships, some incorrect semantics, unnatural lighting and darkness etc.
+\end{quote}
+
+For a DTG label corresponding to DeepFake, the script prepends:
+\begin{quote}\small
+This is a picture that is suspected to have been tampered with by DeepFake.
+\end{quote}
+
+\subsection{Prior-generation rules}
+The prior builder uses a fixed keyword vocabulary grouped into facial regions:
+\begin{itemize}
+    \item Eyes: eye, eyes, eyelid, eyebrow, under-eye.
+    \item Nose: nose, nasal.
+    \item Mouth: mouth, lip, lips, smile, teeth, lipstick.
+    \item Cheeks: cheek, cheeks, cheekbone.
+    \item Jaw: jaw, jawline, chin, lower face.
+    \item Forehead: forehead, hairline, temple.
+    \item Whole face: whole face, full face, entire face, face-wide, aging, age, skin texture, skin.
+\end{itemize}
+These rules describe the implemented heuristic and are not a claim that a separate learned language parser was trained.
+
+\subsection{Representative prompts for report preparation and result checking}
+The following are concise examples of the analytical instructions used to organize the project evidence for the final report:
+\begin{enumerate}
+    \item ``Summarize the Phase 2 baseline results, retaining the paper reference, the 20-image pilot, the 500-image run, and the number of successfully evaluated images.''
+    \item ``Compare baseline and prior-refined localization on the same paired images. Report macro IoU, pixel F1, per-image improvements, declines, and unchanged cases without hiding negative aggregate results.''
+    \item ``Describe only the components implemented in Phase 3. Clearly separate the inference-time prior bias from the unimplemented LoRA fine-tuning and second SAM refinement pass in the original SOP.''
+    \item ``Inspect the qualitative comparison and explain what it shows, while avoiding claims that one example proves an overall improvement.''
+\end{enumerate}
+
+\input{main_v2.bbl}
+
+\end{document}

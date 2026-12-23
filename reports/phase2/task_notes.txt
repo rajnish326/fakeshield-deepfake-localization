@@ -1,0 +1,31 @@
+Harsha:
+pahse 2
+* Arrange the dffd dataset,splittwd for inference
+pahse 3 
+* Creating the meta data 
+
+Shudham:
+pahse 2
+* Managing the coide,writinhg and understanding the code
+* Reproducing the baseline 
+
+Rajnish:
+phase 2
+* Reproducing the baseline
+phase 3
+*Design and implementation of
+the Facial-Region Prior Constructor and its integration
+into MFLM’s SAM decoder (the novel part of this
+project);
+
+
+phase 3
+all of the three combined LoRA fine-tuning of the modified localization
+module; ablation design to isolate the contribution of the
+face-structure prior from ordinary extra training.
+
+
+
+
+
+use the task divided in the sop Sn the updadeted workflow today we have to present the pahse 2 things so write it like that 
