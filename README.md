@@ -1,14 +1,9 @@
 # Face-Structure-Aware DeepFake Localization
 
-**Team:** Web Warriors
+Built by team **Web Warriors** during the Monsoon Semester 2026–27 as part of the **DSL501 — Machine Learning** coursework under [Dr. Rajesh Kumar Mundotiya](https://www.iitbhilai.ac.in/index.php?pid=rmundotiya), Assistant Professor, Department of Computer Science and Engineering, IIT Bhilai.
 
-**Team Members**
-- Rajnish (B24DS024)
-- Shubham Kumar Jha (B24DS029)
-- Sikharam Satya Sri Harsha Phani (B24DS031)
+**Contributors:** [Rajnish Saini](https://www.linkedin.com/in/rajnish-saini) · [Shubham Kumar Jha](https://www.linkedin.com/in/shubham-jha-103366290) · [Sikharam Satya Sri Harsha Phani](https://www.linkedin.com/in/sikharam-satya-sri-harsha-phani-a68a60408)
 
-**Course:** DSL501 — Machine Learning (Monsoon Semester 2026–27)  
-**Instructor:** [Dr. Rajesh Kumar Mundotiya](https://www.iitbhilai.ac.in/index.php?pid=rmundotiya), Assistant Professor, Department of Computer Science and Engineering, IIT Bhilai  
 **Repository:** https://github.com/rajnish326/fakeshield-deepfake-localization  
 **Based on:** [zhipeixu/FakeShield](https://github.com/zhipeixu/FakeShield) ([arXiv:2410.02761](https://arxiv.org/abs/2410.02761))
 
